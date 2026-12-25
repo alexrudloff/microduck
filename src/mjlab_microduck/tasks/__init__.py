@@ -295,11 +295,24 @@ for _task_id, _make_cfg, _kw, _rl_cfg, _robot_cfg in _BACKLASH_TASKS:
 
 from .microduck_hop_env_cfg import hop_runner_cfg, make_microduck_hop_env_cfg
 
+
+class HopRunner(MicroduckOnPolicyRunner):
+    def save(self, path, infos=None):
+        skill = self.env.unwrapped.reward_manager.get_term_cfg("hop_skill").func
+        super().save(path, {**(infos or {}), "hop_stage": skill.stage})
+
+    def load(self, *args, **kwargs):
+        infos = super().load(*args, **kwargs)
+        skill = self.env.unwrapped.reward_manager.get_term_cfg("hop_skill").func
+        skill.stage = (infos or {}).get("hop_stage", 0)
+        return infos
+
+
 for _side in ("left", "right"):
     register_mjlab_task(
         task_id=f"Mjlab-Hop{_side.title()}-Flat-MicroDuck",
         env_cfg=make_microduck_hop_env_cfg(_side),
         play_env_cfg=make_microduck_hop_env_cfg(_side, play=True),
         rl_cfg=hop_runner_cfg(_side),
-        runner_cls=MicroduckOnPolicyRunner,
+        runner_cls=HopRunner,
     )

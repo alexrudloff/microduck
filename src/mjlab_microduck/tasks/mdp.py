@@ -7933,13 +7933,36 @@ def roulade_lateral_velocity_penalty(
 
 
 def hop_balance(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
-    """Bootstrap weight transfer and a bounded upward push from single support."""
+    """Reward transferring load to the chosen sole, then lifting the free foot."""
     feet = env.scene.sensors["feet_ground_contact"].data
     robot = env.scene["robot"].data
-    single = (feet.found[:, foot] > 0) & (feet.current_air_time[:, 1 - foot] > 0.035)
-    upright = -robot.projected_gravity_b[:, 2] > 0.90
-    push = (robot.root_link_lin_vel_w[:, 2] / 0.4).clamp(0, 1)
-    return torch.where(single & upright, 0.25 + push, 0.0)
+    load = feet.force.norm(dim=-1)
+    share = load[:, foot] / load.sum(dim=1).clamp_min(1.0)
+    transfer = (2 * share - 1).clamp_min(0)
+    lift = (feet.current_air_time[:, 1 - foot] / 0.10).clamp(max=1)
+    stable = (load[:, foot] > 2.0) & (robot.projected_gravity_b[:, 2] < -0.90)
+    return torch.where(stable, 0.4 * transfer + 0.6 * lift, 0.0)
+
+
+def hop_push(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
+    """Give partial credit while the free foot is still unloading."""
+    feet = env.scene.sensors["feet_ground_contact"].data
+    robot = env.scene["robot"].data
+    load = feet.force.norm(dim=-1)
+    loaded = (load[:, foot] > 2.0) & (load[:, foot] > load[:, 1 - foot])
+    low = robot.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2] < 0.15
+    push = (robot.root_link_lin_vel_w[:, 2] / 0.45).clamp(0, 1)
+    return torch.where(loaded & low & (robot.projected_gravity_b[:, 2] < -0.90), push, 0.0)
+
+
+def hop_flight(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
+    """Pay for short flights from single support even before landing is learned."""
+    feet = env.scene.sensors["feet_ground_contact"].data
+    air = feet.current_air_time[:, foot]
+    clear = feet.current_air_time[:, 1 - foot] > air + 0.015
+    launched = (feet.last_contact_time[:, foot] > 0.025) & (air > 0.015) & (air < 0.14)
+    upright = env.scene["robot"].data.projected_gravity_b[:, 2] < -0.90
+    return torch.where(launched & clear & upright, (air / 0.08).clamp(max=1), 0.0)
 
 
 def hop_landing(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
@@ -7954,3 +7977,62 @@ def hop_landing(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
     upright = -env.scene["robot"].data.projected_gravity_b[:, 2] > 0.90
     valid = clear & took_off & settled & upright & (flight >= 0.065)
     return torch.where(valid, (flight / 0.12).clamp(max=1), 0.0)
+
+
+class HopCurriculum:
+    """Promote the batch when one eighth of its ducks demonstrate the skill."""
+    names = ("Balance", "Bounce", "Liftoff", "Landing", "Chain")
+
+    def __init__(self, cfg, env):
+        self.stage = 0
+        self.passed = torch.zeros(env.num_envs, device=env.device, dtype=torch.bool)
+        self.hold = torch.zeros_like(self.passed, dtype=torch.long)
+        self.chain = torch.zeros_like(self.hold)
+        self.bounces = torch.zeros_like(self.hold)
+        self.low = torch.full_like(self.hold, float("inf"), dtype=torch.float32)
+        self.peak = torch.zeros_like(self.low)
+
+    def reset(self, env_ids=None):
+        for buf in (self.hold, self.chain, self.bounces, self.peak):
+            buf[env_ids] = 0
+        self.low[env_ids] = float("inf")
+
+    def __call__(self, env, foot, training):
+        feet = env.scene.sensors["feet_ground_contact"].data
+        robot = env.scene["robot"].data
+        up = robot.projected_gravity_b[:, 2] < -0.90
+        free = feet.current_air_time[:, 1 - foot]
+        air = feet.current_air_time[:, foot]
+        single = up & (free > 0.035) & (feet.current_contact_time[:, foot] > 0)
+        self.hold[:] = torch.where(single, self.hold + 1, 0)
+        z = robot.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
+        # Arm a new extension only after an 8 mm dip from the previous peak.
+        waiting = single & (self.peak > 0) & (z > self.peak - 0.008)
+        self.low[:] = torch.where(single & ~waiting, torch.minimum(z, self.low), float("inf"))
+        bounce = single & (z - self.low >= 0.012)
+        self.bounces[:] = torch.where(single, self.bounces + bounce.long(), 0)
+        self.peak[:] = torch.where(waiting | bounce, torch.maximum(z, self.peak), 0.0)
+        self.low[:] = torch.where(bounce, float("inf"), self.low)
+        landed = hop_landing(env, foot) > 0
+        missed = (feet.current_contact_time[:, foot] >= 0.0375) & (
+            feet.current_contact_time[:, foot] < 0.0375 + env.step_dt) & ~landed
+        self.chain[:] = torch.where(up & (free > 0) & ~missed, self.chain + landed.long(), 0)
+        balance = hop_balance(env, foot)
+        push = hop_push(env, foot)
+        flight = hop_flight(env, foot)
+        goals = (self.hold * env.step_dt >= 2, self.bounces >= 2,
+                 (flight > 0) & (air >= 0.04), landed, self.chain >= 3)
+        if training and self.stage < 4:
+            self.passed |= goals[self.stage]
+            if env.common_step_counter % 24 == 0 and self.passed.sum().item() * 8 >= env.num_envs:
+                self.stage += 1
+                self.passed.zero_()
+                print(f"[hop] Stage {self.stage + 1} {self.names[self.stage]}", flush=True)
+        if self.stage == 0:
+            return 5 * balance + 3 * (self.hold * env.step_dt / 2).clamp(max=1)
+        if self.stage == 1:
+            return 2 * balance + 4 * push + 8 * bounce.float()
+        if self.stage == 2:
+            return balance + 3 * push + 18 * flight
+        bonus = (self.chain.clamp(max=3) - 1).clamp_min(0) if self.stage == 4 else 0
+        return 0.4 * balance + push + 8 * flight + landed.float() * (20 + 15 * bonus)

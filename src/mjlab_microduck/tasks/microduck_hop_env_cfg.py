@@ -26,7 +26,9 @@ def make_microduck_hop_env_cfg(side: str, play: bool = False):
     cfg.rewards["track_angular_velocity"].weight = 0.25
     cfg.rewards["head_pose_tracking"].weight = 0.25
     cfg.rewards["action_rate_l2"].weight = -0.025
-    cfg.rewards["hop_balance"] = RewardTermCfg(func=mdp.hop_balance, weight=2.0, params={"foot": foot})
+    cfg.rewards["hop_skill"] = RewardTermCfg(
+        func=mdp.HopCurriculum, weight=1.0, params={"foot": foot, "training": not play}
+    )
     cfg.rewards["hop_landing"] = RewardTermCfg(func=mdp.hop_landing, weight=35.0, params={"foot": foot})
     return cfg
 
@@ -36,6 +38,6 @@ def hop_runner_cfg(side: str):
     cfg.experiment_name = cfg.run_name = f"hop_{side}"
     cfg.algorithm.symmetry_cfg = None
     cfg.logger = "tensorboard"
-    cfg.save_interval = 100
+    cfg.save_interval = 25
     cfg.max_iterations = 5000
     return cfg

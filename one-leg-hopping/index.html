@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Microduck RL // Side-by-Side Hop Scoreboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-page: #0B0F14;
+      --bg-header: #11161D;
+      --bg-well: #161D26;
+      --border: #2A3544;
+      --text-primary: #E6EDF3;
+      --text-muted: #7D8B99;
+      --text-idle: #64748B;
+      --accent-left: #38BDF8;
+      --accent-right: #10B981;
+      --status-off: #F59E0B;
+      --status-on: #22C55E;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      min-width: 0;
+      background: var(--bg-well);
+    }
+
+    .panel--left {
+      --accent: var(--accent-left);
+      border-right: 1px solid var(--border);
+    }
+
+    .panel--right {
+      --accent: var(--accent-right);
+    }
+
+    .scoreboard {
+      background: var(--bg-header);
+      padding: 16px 20px 18px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .leg-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .leg-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent);
+      flex-shrink: 0;
+    }
+
+    .leg-title {
+      font-size: 16px;
+      line-height: 20px;
+      font-weight: 600;
+      letter-spacing: -0.16px;
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    .stage-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+      list-style: none;
+    }
+
+    .stage-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 5px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      line-height: 13px;
+      font-weight: 400;
+      letter-spacing: 0.11px;
+      text-transform: uppercase;
+      color: var(--text-idle);
+      transition: color 180ms ease;
+    }
+
+    .stage-pill__dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--text-idle);
+      flex-shrink: 0;
+      transition: background-color 180ms ease;
+    }
+
+    .stage-pill.is-active {
+      color: var(--accent);
+    }
+
+    .stage-pill.is-active .stage-pill__dot {
+      background: var(--accent);
+    }
+
+    .readout-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px 20px;
+      margin-top: 18px;
+    }
+
+    .readout {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .readout__label {
+      font-size: 11px;
+      line-height: 13px;
+      font-weight: 400;
+      letter-spacing: 0.33px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .readout__value {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      line-height: 22px;
+      font-weight: 500;
+      letter-spacing: -0.27px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: opacity 120ms ease;
+    }
+
+    .readout__value--off {
+      color: var(--status-off);
+    }
+
+    .readout__value--on {
+      color: var(--status-on);
+    }
+
+    .readout__unit {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 400;
+      letter-spacing: 0;
+      color: var(--text-muted);
+      margin-left: 3px;
+    }
+
+    .sim-frame {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      display: block;
+      background: var(--bg-well);
+    }
+
+    @media (max-width: 1180px) {
+      .readout-grid {
+        gap: 12px;
+      }
+
+      .readout__value {
+        font-size: 16px;
+        line-height: 20px;
+      }
+    }
+
+    @media (max-width: 760px) {
+      html, body {
+        overflow: auto;
+      }
+
+      .board {
+        grid-template-columns: 1fr;
+        height: auto;
+      }
+
+      .panel {
+        height: 100vh;
+        height: 100dvh;
+      }
+
+      .panel--left {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .scoreboard {
+        padding: 16px 14px;
+      }
+
+      .leg-title {
+        font-size: 15px;
+      }
+
+      .stage-pills {
+        gap: 5px;
+      }
+
+      .stage-pill {
+        font-size: 10px;
+      }
+
+      .readout-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px 14px;
+      }
+
+      .readout__value {
+        font-size: 15px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .stage-pill,
+      .stage-pill__dot,
+      .readout__value {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <section class="panel panel--left" aria-label="Left Foot Hop Scoreboard">
+      <header class="scoreboard">
+        <div class="leg-row">
+          <span class="leg-dot" aria-hidden="true"></span>
+          <h1 class="leg-title">MICRODUCK RL // LEFT FOOT HOP</h1>
+        </div>
+        <ul class="stage-pills" aria-label="Training Stage">
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Balance</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Bounce</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Liftoff</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Landing</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Chain</li>
+        </ul>
+        <div class="readout-grid">
+          <div class="readout">
+            <span class="readout__label">Stage</span>
+            <span class="readout__value" data-key="stage">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Checkpoint</span>
+            <span class="readout__value" data-key="checkpoint">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Exploration</span>
+            <span class="readout__value readout__value--off" data-key="mode">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Last Airtime</span>
+            <span class="readout__value" data-key="air">—<span class="readout__unit">ms</span></span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Successful Hops</span>
+            <span class="readout__value" data-key="hops">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Personal Best</span>
+            <span class="readout__value" data-key="best">—</span>
+          </div>
+        </div>
+      </header>
+      <iframe class="sim-frame" src="http://127.0.0.1:8086/" title="Microduck Left Foot 3D Simulation"></iframe>
+    </section>
+
+    <section class="panel panel--right" aria-label="Right Foot Hop Scoreboard">
+      <header class="scoreboard">
+        <div class="leg-row">
+          <span class="leg-dot" aria-hidden="true"></span>
+          <h1 class="leg-title">MICRODUCK RL // RIGHT FOOT HOP</h1>
+        </div>
+        <ul class="stage-pills" aria-label="Training Stage">
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Balance</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Bounce</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Liftoff</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Landing</li>
+          <li class="stage-pill"><span class="stage-pill__dot" aria-hidden="true"></span>Chain</li>
+        </ul>
+        <div class="readout-grid">
+          <div class="readout">
+            <span class="readout__label">Stage</span>
+            <span class="readout__value" data-key="stage">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Checkpoint</span>
+            <span class="readout__value" data-key="checkpoint">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Exploration</span>
+            <span class="readout__value readout__value--on" data-key="mode">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Last Airtime</span>
+            <span class="readout__value" data-key="air">—<span class="readout__unit">ms</span></span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Successful Hops</span>
+            <span class="readout__value" data-key="hops">—</span>
+          </div>
+          <div class="readout">
+            <span class="readout__label">Personal Best</span>
+            <span class="readout__value" data-key="best">—</span>
+          </div>
+        </div>
+      </header>
+      <iframe class="sim-frame" src="http://127.0.0.1:8087/" title="Microduck Right Foot 3D Simulation"></iframe>
+    </section>
+  </main>
+<script>
+document.querySelectorAll(".panel").forEach((panel, index) => {
+  const side = index ? "right" : "left";
+  let lastStep, changed = Date.now();
+  async function update() {
+    let values = {};
+    try {
+      const response = await fetch(side + ".json", {cache: "no-store"});
+      values = await response.json();
+      if (lastStep !== values.step) changed = Date.now();
+      lastStep = values.step;
+      if (Date.now() - changed > 5000) values.stage = "Paused";
+    } catch {
+      values.stage = "Offline";
+    }
+    panel.querySelectorAll(".stage-pill").forEach(pill =>
+      pill.classList.toggle("is-active", pill.textContent.trim() === values.stage));
+    panel.querySelectorAll("[data-key]").forEach(node => {
+      const key = node.dataset.key;
+      node.firstChild.nodeValue = String(values[key] ?? "—").toUpperCase();
+      if (key === "mode") {
+        node.classList.toggle("readout__value--on", values.mode === "On");
+        node.classList.toggle("readout__value--off", values.mode !== "On");
+      }
+      if (key === "best") node.title = "Longest streak on this checkpoint and mode";
+    });
+    setTimeout(update, 400);
+  }
+  update();
+});
+</script>
+</body>
+</html>

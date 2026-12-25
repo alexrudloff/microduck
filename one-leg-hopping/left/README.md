@@ -7,7 +7,7 @@ This policy aims to push off the **left foot**, lift both feet, and land on the 
 Run from the repository root with Python 3.12 and uv on Apple silicon.
 
 ```sh
-OMP_NUM_THREADS=2 uv run --locked train Mjlab-HopLeft-Flat-MicroDuck --gpu-ids None --env.scene.num-envs 64 --agent.max-iterations 5000
+OMP_NUM_THREADS=2 uv run --locked train Mjlab-HopLeft-Flat-MicroDuck --gpu-ids None --env.scene.num-envs 64 --agent.max-iterations 5000 --agent.run-name progression
 ```
 
 For a quick check use 5 iterations. On CUDA omit `--gpu-ids None` and increase the environment count as memory allows. Checkpoints and TensorBoard events go to `logs/rsl_rl/hop_left/`. Look for sustained `Episode_Reward/hop_landing` and long episodes. Inspect repeated hops in simulation before considering hardware.
