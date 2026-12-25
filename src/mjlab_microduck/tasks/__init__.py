@@ -292,3 +292,14 @@ for _task_id, _make_cfg, _kw, _rl_cfg, _robot_cfg in _BACKLASH_TASKS:
         rl_cfg=_rl_cfg,
         runner_cls=MicroduckOnPolicyRunner,
     )
+
+from .microduck_hop_env_cfg import hop_runner_cfg, make_microduck_hop_env_cfg
+
+for _side in ("left", "right"):
+    register_mjlab_task(
+        task_id=f"Mjlab-Hop{_side.title()}-Flat-MicroDuck",
+        env_cfg=make_microduck_hop_env_cfg(_side),
+        play_env_cfg=make_microduck_hop_env_cfg(_side, play=True),
+        rl_cfg=hop_runner_cfg(_side),
+        runner_cls=MicroduckOnPolicyRunner,
+    )

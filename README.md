@@ -1,3 +1,14 @@
+# Microduck policies
+
+| Skill | Policy | Goal |
+|---|---|---|
+| [One-leg hopping](one-leg-hopping/) | [Left](one-leg-hopping/left/) | Launch from and land on the left foot |
+| [One-leg hopping](one-leg-hopping/) | [Right](one-leg-hopping/right/) | Launch from and land on the right foot |
+
+These are experimental training recipes. Each policy directory includes its own training and export commands. This project builds on [Pollen Robotics Microduck RL](https://github.com/pollen-robotics/microduck_rl). The upstream guide follows.
+
+---
+
 # Microduck RL
 
 <img width="2215" height="884" alt="image" src="https://github.com/user-attachments/assets/5db7cc83-b3ce-4f7c-83f0-0572a63baed7" />

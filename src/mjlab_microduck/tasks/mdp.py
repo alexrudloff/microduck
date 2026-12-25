@@ -7930,3 +7930,27 @@ def roulade_lateral_velocity_penalty(
     """Body-frame lateral (y) linear velocity² — keeps the roll straight."""
     asset: Entity = env.scene[asset_cfg.name]
     return torch.nan_to_num(asset.data.root_link_lin_vel_b[:, 1].pow(2), nan=0.0)
+
+
+def hop_balance(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
+    """Bootstrap weight transfer and a bounded upward push from single support."""
+    feet = env.scene.sensors["feet_ground_contact"].data
+    robot = env.scene["robot"].data
+    single = (feet.found[:, foot] > 0) & (feet.current_air_time[:, 1 - foot] > 0.035)
+    upright = -robot.projected_gravity_b[:, 2] > 0.90
+    push = (robot.root_link_lin_vel_w[:, 2] / 0.4).clamp(0, 1)
+    return torch.where(single & upright, 0.25 + push, 0.0)
+
+
+def hop_landing(env: ManagerBasedRlEnv, foot: int) -> torch.Tensor:
+    """Pay once after a short stable landing. Sensor timers reset per episode."""
+    feet = env.scene.sensors["feet_ground_contact"].data
+    stance = feet.current_contact_time[:, foot]
+    flight = feet.last_air_time[:, foot]
+    # The free foot must already have been clear before liftoff and stay clear.
+    clear = feet.current_air_time[:, 1 - foot] > flight + stance + 0.035
+    took_off = feet.last_contact_time[:, foot] >= 0.04
+    settled = (stance >= 0.0375) & (stance < 0.0375 + env.step_dt)
+    upright = -env.scene["robot"].data.projected_gravity_b[:, 2] > 0.90
+    valid = clear & took_off & settled & upright & (flight >= 0.065)
+    return torch.where(valid, (flight / 0.12).clamp(max=1), 0.0)
